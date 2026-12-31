@@ -1,6 +1,7 @@
 mod geo;
 pub mod index;
 pub mod journey;
+mod memory;
 mod names;
 mod pbf;
 pub mod routing;

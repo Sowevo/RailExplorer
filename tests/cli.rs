@@ -320,3 +320,17 @@ fn standalone_index_is_readable_by_rail() {
     assert_eq!(f.ok(&["info"])["region"], "test");
     f.fail(&["info", "--region", "china"], "error");
 }
+
+#[test]
+fn diagnostics_include_process_peak_only_when_requested() {
+    let f = Fixture::new();
+    let mut args = vec!["route", "--from", "Start", "--to", "End"];
+    assert!(f.ok(&args).get("diagnostics").is_none());
+    args.push("--diagnostics");
+    let out = f.ok(&args);
+    let report = &out["diagnostics"];
+    assert!(report["elapsed_ms"].is_number());
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    assert!(report["process_peak_mib"].as_f64().unwrap() > 0.0);
+    assert!(out["legs"][0]["diagnostics"]["search_ms"].is_number());
+}

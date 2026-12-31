@@ -293,7 +293,10 @@ pub fn plan(
     let mut result = json!({"ok":true,"region":info["region"],"data_date":info["data_date"],"estimated":true,
         "warnings":warnings,"distance_m":round(total),"legs":legs,"output":output});
     if opts.diagnostics {
-        result["diagnostics"] = json!({"elapsed_ms":started.elapsed().as_secs_f64()*1000.})
+        result["diagnostics"] = json!({
+            "elapsed_ms": started.elapsed().as_secs_f64() * 1000.,
+            "process_peak_mib": crate::memory::peak_mib(),
+        })
     }
     Ok(result)
 }

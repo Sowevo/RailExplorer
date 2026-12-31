@@ -2,13 +2,38 @@
 
 根据 OpenStreetMap 铁路网补画旅行轨迹。给出起点、终点和可选的途经点，`rail` 会沿可连接的轨道推算路线，并导出 KML、GPX 或 GeoJSON。支持铁路、地铁、轻轨和单轨。
 
-**Rust 开发版 · 0.3.0-alpha.1**　[重写方案](docs/rust-rewrite.md) · [中日全量对照](docs/validation.md) · [原 Python 项目与网页](https://github.com/Sowevo/rail-explorer)
+**[下载正式版](https://github.com/Sowevo/RailExplorer/releases/latest)** · [中日数据库](https://github.com/Sowevo/RailExplorer/releases/tag/data-v3-20261230) · [安装指南](docs/agent-install.md) · [实测](docs/validation.md) · [重写方案](docs/rust-rewrite.md) · [旧版网页项目](https://github.com/Sowevo/rail-explorer)
 
-当前版本支持本地 PBF 建库和离线 CLI。预编译发布包、数据库自动更新、在线 PNG、Agent Skill 和 Web 迁移仍在计划中。这里只读项目数据格式 v3，旧项目的 SQLite v2 库需要从原始 PBF 重新生成。
+## 让 Agent 安装
 
-## 先用内置小样本跑一次
+复制下面这段话给 Agent。
 
-从仓库根目录执行。编译需要新版稳定 Rust、Cargo 和 C 编译器，首次构建需获取依赖。可执行文件内置 SQLite，运行时无需 Python、Docker、浏览器或地图服务。
+```text
+请按照以下地址的说明，安装 Rail Explorer CLI 和 Skill，并完成安装验证。
+https://github.com/Sowevo/RailExplorer/blob/main/docs/agent-install.md
+```
+
+## 手动安装
+
+从正式发布页下载对应系统和架构的压缩包，用同一页的 `SHA256SUMS` 校验并解压。进入解压目录，Windows 将 `./rail` 换成 `.\rail.exe`。运行程序无需 Python、Docker、浏览器或 Rust 工具链。
+
+```sh
+./rail --version
+./rail validate --db demo.db
+./rail route --db demo.db --from Start --via Hub --to End --summary
+```
+
+安装包自带虚拟小样本。真实行程请从[数据库发布页](https://github.com/Sowevo/RailExplorer/releases/tag/data-v3-20261230)按需下载 `china.zip` 或 `japan.zip`，校验后解压到各自目录，用 `--db` 指定文件。例如运行以下命令。
+
+```sh
+./rail route --db china/rail.db --from 北京南 --to 上海虹桥 --mode rail --line 京沪高铁 -o trip.kml
+```
+
+CLI 与数据库独立发布，升级 CLI 可继续使用已有 v3 库。当前版本支持本地 PBF 建库和离线查询。旧项目的 SQLite v2 库需要从原始 PBF 重新生成。在线 PNG、数据库自动管理、自动更新地区数据和 Web 迁移仍在计划中。
+
+## 从源码构建
+
+从仓库根目录执行。编译需要新版稳定 Rust、Cargo 和 C 编译器，首次构建需获取依赖。可执行文件内置 SQLite。
 
 ```sh
 cargo build --release --locked
@@ -38,7 +63,7 @@ cargo build --release --locked
 - **连续途经**用 `--via`，支持多个按顺序经过的站点。到达和离开同一个途经点时保持轨道连续。
 - **换乘**用 `rail build` 读取含 `legs` 数组的 JSON，分段选轨，不填补站内步行线。
 - **线路约束**用 `--line` 指定可走的轨道，`--prefer-line` 和 `--avoid-line` 表示偏好和排除。均可按名称、编号、关系 ID 或 Way ID 选择。纯数字按编号处理。
-- **结果核对**用 `--details` 查看有方向的轨道区间，`--diagnostics` 查看选轨候选、耗时和展开状态数。输出文件格式由 `-o` 指定的扩展名决定。
+- **结果核对**用 `--details` 查看有方向的轨道区间，`--diagnostics` 查看选轨候选、耗时、展开状态数和进程峰值内存。输出文件格式由 `-o` 指定的扩展名决定。
 
 ```sh
 ./target/release/rail route --db china.db --from 22.8944252,113.3140847 --via 虎门 --to 22.7053673,113.9498735 -o guangshen.gpx
