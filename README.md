@@ -59,6 +59,7 @@ cargo build --release --locked
 
 `rail index` 和 `rail-index` 调用同一个 Rust 建库器。`--db` 直接指定文件，`--data-dir` 指定包含 `rail.db` 的目录，也可通过 `RAIL_DATA_DIR` 设定默认路径。查询时 `--region` 用于核对已打开数据库的地区。当前版本不联网下载数据。
 
+- **交通方式**按乘车段指定。铁路和高铁用 `--mode rail`，地铁用 `--mode subway`，另有 `light_rail` 和 `monorail`。省略时 CLI 根据起点附近的轨道推断，换乘枢纽可能出现歧义。参见 [Agent 选轨说明](skills/rail-explorer/SKILL.md)。
 - **站点输入**可混用站名、站点 ID 和 WGS84 坐标，顺序为纬度、经度。搜索匹配 OSM 多语言标签，`--lang` 指定显示语言。遇到重名时请核对坐标并使用要素 ID。
 - **连续途经**用 `--via`，支持多个按顺序经过的站点。到达和离开同一个途经点时保持轨道连续。
 - **换乘**用 `rail build` 读取含 `legs` 数组的 JSON，分段选轨，不填补站内步行线。
