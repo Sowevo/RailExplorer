@@ -1,0 +1,47 @@
+{
+  "index_format": 3,
+  "regions": {
+    "china": {
+      "build_id": "china-0271e73981b9d058-0.3.0",
+      "counts": {
+        "edges": 1422048,
+        "nodes": 2689687,
+        "relations": 5224,
+        "stations": 65144,
+        "ways": 469925
+      },
+      "data_date": "2026-12-30",
+      "data_timestamp": "2026-12-30T21:21:26Z",
+      "generator": "0.3.0",
+      "index_format": 3,
+      "region": "china",
+      "source_sha256": "0271e73981b9d0581fc506f8eadcceee0c6a7b786ba8387d9a6127e737c5f6d2",
+      "url": "https://github.com/Sowevo/RailExplorer/releases/download/data-v3-20261230/china.zip",
+      "size": 303370240,
+      "compressed_size": 115929960,
+      "sha256": "9269e891741b56d5a34bba911c4203a3ce533f709f5fa1d688fe2e5d28525b2e",
+      "database_sha256": "2cc567d3b9d95f558deb3e3166cd0e8131c351bb78912a082af9c4b7af21987c"
+    },
+    "japan": {
+      "build_id": "japan-7a24ab16f47d3bb5-0.3.0",
+      "counts": {
+        "edges": 341406,
+        "nodes": 807968,
+        "relations": 2654,
+        "stations": 37874,
+        "ways": 136796
+      },
+      "data_date": "2026-12-30",
+      "data_timestamp": "2026-12-30T21:21:26Z",
+      "generator": "0.3.0",
+      "index_format": 3,
+      "region": "japan",
+      "source_sha256": "7a24ab16f47d3bb501d99110aabf3dcc7c456af73bb0cf293dd58e229298d76d",
+      "url": "https://github.com/Sowevo/RailExplorer/releases/download/data-v3-20261230/japan.zip",
+      "size": 99205120,
+      "compressed_size": 38925406,
+      "sha256": "de796862811cb33ae2d9ea4d4bc36e24265afcdd293800c0020bdd7d1cd42bc4",
+      "database_sha256": "2b2d26b5bc40328b71bdb2382ae8083fbe3734469f24a87d1df50aeba7962a15"
+    }
+  }
+}

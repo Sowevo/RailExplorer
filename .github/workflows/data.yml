@@ -88,3 +88,18 @@ jobs:
             --notes-file docs/data-release.md dist/{china.zip,japan.zip,manifest.json,SHA256SUMS}
           gh release view "$GITHUB_REF_NAME" --json assets,isDraft,isPrerelease \
             | jq -e '(.isDraft == false) and (.isPrerelease == false) and (.assets | length == 4)'
+      - name: Switch the public catalog only after both uploads succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          path="repos/$GITHUB_REPOSITORY/contents/data/manifest.json"
+          gh api "$path?ref=main" > current.json
+          jq -r .content current.json | base64 -d > previous.json
+          jq -e --slurpfile previous previous.json '
+            . as $new | $previous[0].regions | to_entries |
+            all(.[]; .value.data_date <= $new.regions[.key].data_date)
+          ' dist/manifest.json
+          gh api --method PUT "$path" -f branch=main -f sha="$(jq -r .sha current.json)" \
+            -f message="更新 SQLite v3 数据清单至 $GITHUB_REF_NAME" \
+            -f content="$(base64 -w0 dist/manifest.json)" --jq .commit.html_url
