@@ -1,0 +1,90 @@
+name: Publish SQLite snapshots
+on:
+  push:
+    tags: ['data-v3-*']
+
+permissions:
+  contents: read
+
+concurrency: data-release
+
+jobs:
+  build:
+    name: Build / ${{ matrix.region }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        region: [china, japan]
+    env:
+      REGION: ${{ matrix.region }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build CLI and fetch the exact dated extract
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^data-v3-20([0-9]{6})(-[0-9]+)?$ ]]
+          day=${BASH_REMATCH[1]}
+          file="$REGION.osm.pbf"
+          url="https://download.geofabrik.de/asia/$REGION/$REGION-$day.osm.pbf"
+          echo "Downloading $url"
+          cargo build --locked --release &
+          build_pid=$!
+          curl -fLsS --retry 4 --retry-all-errors --connect-timeout 20 --max-time 1500 \
+            --speed-limit 1024 --speed-time 60 -w 'Received %{size_download} bytes in %{time_total}s\n' \
+            "$url" -o "$file"
+          awk -v file="$file" '$2 == file' data/sources.sha256 | sha256sum -c -
+          wait "$build_pid"
+      - name: Index, verify region and resolve a sample route
+        run: |
+          set -euo pipefail
+          db="$REGION/rail.db"
+          target/release/rail-index "$REGION.osm.pbf" --db "$db" --region "$REGION"
+          if [[ "$REGION" == china ]]; then
+            args=(--from 北京南 --to 上海虹桥 --line 京沪高铁)
+          else
+            args=(--from 湯河原 --to 真鶴)
+          fi
+          target/release/rail route --db "$db" --mode rail "${args[@]}" --offline --summary -o sample.kml
+          test -s sample.kml
+          bash tools/package-data.sh . "$GITHUB_REF_NAME" out "$REGION"
+          jq -e --arg day "${GITHUB_REF_NAME:8:8}" '(.data_date | gsub("-";"")) == $day' "out/$REGION.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: db-${{ matrix.region }}
+          path: out/
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: db-*
+          path: dist
+          merge-multiple: true
+      - name: Verify both archives and publish without selecting Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash tools/package-data.sh . "$GITHUB_REF_NAME" dist manifest
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --prerelease=false \
+            --title "Rail Explorer · SQLite v3 · ${GITHUB_REF_NAME#data-v3-}" \
+            --notes-file docs/data-release.md dist/{china.zip,japan.zip,manifest.json,SHA256SUMS}
+          gh release view "$GITHUB_REF_NAME" --json assets,isDraft,isPrerelease \
+            | jq -e '(.isDraft == false) and (.isPrerelease == false) and (.assets | length == 4)'
