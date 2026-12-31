@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="Rail Explorer tests">
+  <node id="1" lat="0" lon="0"><tag k="railway" v="station"/><tag k="name" v="起点"/><tag k="name:de" v="Start"/></node>
+  <node id="2" lat="0.001" lon="0.005"/>
+  <node id="3" lat="0" lon="0.01"><tag k="railway" v="station"/><tag k="name" v="Middle"/></node>
+  <node id="4" lat="0" lon="0.02"><tag k="railway" v="station"/><tag k="name" v="End"/></node>
+  <node id="5" lat="0.010" lon="0.005"/>
+  <node id="6" lat="-0.010" lon="0.005"/>
+  <node id="7" lat="0.0002" lon="0.01"/>
+  <node id="8" lat="0.0002" lon="0.02"/>
+  <node id="9" lat="0.00019" lon="0.01"><tag k="railway" v="station"/><tag k="name" v="Hub"/></node>
+  <node id="10" lat="0.001" lon="0.015"/>
+  <node id="11" lat="0.010" lon="0.015"><tag k="railway" v="station"/><tag k="name" v="Twin"/></node>
+  <node id="12" lat="0.011" lon="0.015"><tag k="railway" v="station"/><tag k="name" v="Twin"/></node>
+  <node id="13" lat="1" lon="0"/>
+  <node id="14" lat="1" lon="0.01"/>
+  <node id="15" lat="1" lon="0.02"/>
+  <node id="16" lat="1" lon="0.03"/>
+  <way id="100"><nd ref="1"/><nd ref="2"/><nd ref="3"/><tag k="railway" v="rail"/><tag k="name" v="Main"/><tag k="colour" v="#123456"/></way>
+  <way id="101"><nd ref="3"/><nd ref="4"/><tag k="railway" v="rail"/><tag k="name" v="Main"/><tag k="oneway" v="yes"/></way>
+  <way id="102"><nd ref="5"/><nd ref="6"/><tag k="railway" v="rail"/><tag k="oneway" v="-1"/></way>
+  <way id="103"><nd ref="7"/><nd ref="8"/><tag k="railway" v="rail"/><tag k="name" v="Parallel"/></way>
+  <way id="104"><nd ref="3"/><nd ref="10"/><nd ref="4"/><tag k="railway" v="rail"/><tag k="highspeed" v="yes"/><tag k="oneway" v="yes"/></way>
+  <way id="1500"><nd ref="14"/><nd ref="15"/><tag k="railway" v="rail"/></way>
+  <way id="2000"><nd ref="13"/><nd ref="14"/><nd ref="15"/><nd ref="16"/><tag k="railway" v="rail"/></way>
+  <relation id="200">
+    <member type="way" ref="100" role=""/>
+    <member type="way" ref="101" role=""/>
+    <member type="relation" ref="201" role=""/>
+    <tag k="type" v="route"/><tag k="route" v="train"/><tag k="ref" v="007"/>
+    <tag k="name" v="Express"/><tag k="name:ja" v="レール"/><tag k="colour" v="#abc"/>
+  </relation>
+  <relation id="201">
+    <member type="relation" ref="200" role=""/>
+    <tag k="type" v="route_master"/><tag k="route_master" v="train"/><tag k="name" v="Master"/>
+  </relation>
+  <relation id="202">
+    <member type="node" ref="1" role="stop"/>
+    <tag k="public_transport" v="stop_area"/>
+    <tag k="name" v="起点"/><tag k="name:en" v="Start"/>
+  </relation>
+</osm>

@@ -1,0 +1,8 @@
+{"from":"湯河原","to":"真鶴","mode":"rail"}
+{"from":"真鶴","to":"湯河原","mode":"rail"}
+{"from":"湯河原","to":"早川","via":["真鶴"],"mode":"rail"}
+{"from":[35.1462344,139.1021928],"to":"n7977123012","mode":"rail"}
+{"from":"上野","via":["御徒町"],"to":"秋葉原","mode":"rail"}
+{"from":"東京","to":"新大阪","mode":"rail"}
+{"from":"Yugawara","to":"Manazuru","mode":"rail"}
+{"from":"湯河原","to":"真鶴","mode":"rail","line":"東海道本線"}

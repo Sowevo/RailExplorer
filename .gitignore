@@ -1,0 +1,5 @@
+/target/
+*.pbf
+*.db
+*.db-*
+!/tests/fixtures/network.osm.pbf
