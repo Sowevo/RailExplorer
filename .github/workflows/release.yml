@@ -14,7 +14,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: github.ref_type == 'branch' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup default stable
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
   build:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     name: Test and package / ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -66,6 +81,8 @@ jobs:
           test "$(./rail --version | tr -d '\r')" = "rail $VERSION"
           ./rail-index ../tests/fixtures/network.osm.pbf --db demo.db --region demo
           ./rail validate --db demo.db
+          ./rail preview --help
+          ./rail data list --offline
           ./rail route --offline --db demo.db --from Start --via Hub --to End -o ../demo.kml --diagnostics | grep -F '"distance_m":2245.9'
           test -s ../demo.kml
           if [[ "$RUNNER_OS" == Windows ]]; then

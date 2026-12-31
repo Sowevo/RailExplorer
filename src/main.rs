@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
 use rail_explorer::{
-    failure, index, journey,
+    data, failure, index, journey, preview,
     routing::{Leg, round},
     store,
 };
@@ -28,12 +28,13 @@ struct Cli {
     /// Directory containing rail.db
     #[arg(long, global = true)]
     data_dir: Option<PathBuf>,
-    #[arg(long, global = true)]
+    /// Managed region, e.g. china or japan. With --db, verify the file region only.
+    #[arg(long, global = true, id = "selected_region", value_name = "REGION")]
     region: Option<String>,
     /// Preferred display language. Search uses every available language.
     #[arg(long, global = true)]
     lang: Option<String>,
-    /// All current commands run offline
+    /// Disable all network requests
     #[arg(long, global = true)]
     offline: bool,
     #[arg(long, global = true)]
@@ -54,8 +55,30 @@ struct Report {
     #[arg(long)]
     diagnostics: bool,
 }
+#[derive(Args)]
+struct Render {
+    /// Write a PNG map using online OpenStreetMap tiles
+    #[arg(long)]
+    preview: Option<PathBuf>,
+    /// Width x height in pixels, e.g. 1600x1200
+    #[arg(long, requires = "preview")]
+    size: Option<preview::Size>,
+}
 #[derive(Subcommand)]
 enum Command {
+    /// Render local KML to PNG using online OpenStreetMap tiles (no rail database)
+    Preview {
+        file: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long)]
+        size: Option<preview::Size>,
+    },
+    /// Install, check, update, roll back and remove managed snapshots
+    Data {
+        #[command(subcommand)]
+        action: data::Action,
+    },
     /// Build from a local .osm.pbf, refusing to overwrite existing files
     Index { source: PathBuf },
     /// Show the source, date and counts
@@ -105,6 +128,8 @@ enum Command {
         report: Report,
         #[arg(short, long)]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        render: Render,
     },
     /// Read a journey with independent legs from JSON (use - for stdin)
     Build {
@@ -113,6 +138,8 @@ enum Command {
         report: Report,
         #[arg(short, long)]
         output: Option<PathBuf>,
+        #[command(flatten)]
+        render: Render,
     },
     /// One JSON request per line. Continue after failed rows.
     Batch {
@@ -130,17 +157,76 @@ fn input_stream(file: &str) -> Result<Box<dyn BufRead>> {
     }
 }
 fn run(args: Cli) -> Result<bool> {
-    let db_path = args.db.unwrap_or_else(|| {
-        let root = args
-            .data_dir
-            .or_else(|| std::env::var_os("RAIL_DATA_DIR").map(PathBuf::from))
-            .unwrap_or_else(|| ".".into());
-        if root.is_file() {
-            root
-        } else {
-            root.join("rail.db")
+    let offline = args.offline || std::env::var("RAIL_OFFLINE").as_deref() == Ok("1");
+    if let Command::Data { action } = args.command {
+        ensure!(
+            args.db.is_none() && args.data_dir.is_none() && args.region.is_none(),
+            "rail data uses the managed cache and positional region names only"
+        );
+        println!("{}", data::manage(action, offline)?);
+        return Ok(true);
+    }
+    let requested = match &args.command {
+        Command::Preview { file, output, size } => {
+            let target = preview::Target {
+                path: output,
+                size: *size,
+            };
+            target.validate(offline)?;
+            let image = preview::from_kml(file, target).map_err(|e| preview::failed(e, None))?;
+            println!("{image}");
+            return Ok(true);
         }
-    });
+        Command::Route { render, .. } | Command::Build { render, .. } => {
+            render.preview.clone().map(|path| (path, render.size))
+        }
+        _ => None,
+    };
+    let preview = requested
+        .as_ref()
+        .map(|(path, size)| preview::Target { path, size: *size });
+    if let Some(target) = preview {
+        target.validate(offline)?;
+    }
+    let spec = if let Command::Build { file, .. } = &args.command {
+        let mut raw = String::new();
+        input_stream(file)?.read_to_string(&mut raw)?;
+        Some(serde_json::from_str::<journey::Spec>(
+            raw.trim_start_matches('\u{feff}'),
+        )?)
+    } else {
+        None
+    };
+    if let (Some(region), Some(other)) =
+        (&args.region, spec.as_ref().and_then(|s| s.region.as_ref()))
+    {
+        ensure!(region == other, "region mismatch");
+    }
+    let region = args
+        .region
+        .as_deref()
+        .or_else(|| spec.as_ref().and_then(|s| s.region.as_deref()));
+    let explicit = args
+        .data_dir
+        .or_else(|| std::env::var_os("RAIL_DATA_DIR").map(PathBuf::from));
+    let db_path = if let Some(file) = args.db {
+        file
+    } else if let Some(path) = explicit {
+        if path.is_file() {
+            path
+        } else {
+            path.join("rail.db")
+        }
+    } else if let Some(name) =
+        region.filter(|n| *n != "custom" && !matches!(args.command, Command::Index { .. }))
+    {
+        data::resolve(
+            name,
+            !offline && !matches!(args.command, Command::Info | Command::Validate),
+        )?
+    } else {
+        PathBuf::from("rail.db")
+    };
     let lang = args.lang.as_deref();
     if let Command::Index { source } = args.command {
         let mut info = index::build(
@@ -162,11 +248,12 @@ fn run(args: Cli) -> Result<bool> {
     }
     let (db, mut info) =
         index::open(&db_path).with_context(|| format!("cannot open {}", db_path.display()))?;
-    if let Some(expected) = args.region {
+    if let Some(expected) = region {
         ensure!(info["region"] == expected, "region mismatch")
     }
     let process = |spec: journey::Spec, opts: &Report, output: Option<PathBuf>| -> Result<Value> {
         let options = journey::Options {
+            preview,
             details: opts.details,
             summary: opts.summary,
             diagnostics: opts.diagnostics,
@@ -220,6 +307,7 @@ fn run(args: Cli) -> Result<bool> {
             avoid_service,
             report,
             output,
+            ..
         } => {
             let leg = Leg {
                 from: store::Input::Text(from),
@@ -235,19 +323,7 @@ fn run(args: Cli) -> Result<bool> {
             };
             process(journey::Spec::single(leg), &report, output)?
         }
-        Command::Build {
-            file,
-            report,
-            output,
-        } => {
-            let mut input = String::new();
-            input_stream(&file)?.read_to_string(&mut input)?;
-            process(
-                serde_json::from_str(input.trim_start_matches('\u{feff}'))?,
-                &report,
-                output,
-            )?
-        }
+        Command::Build { report, output, .. } => process(spec.unwrap(), &report, output)?,
         Command::Batch { input, report } => {
             let mut ok = true;
             for (i, line) in input_stream(&input)?.lines().enumerate() {
@@ -272,7 +348,7 @@ fn run(args: Cli) -> Result<bool> {
             }
             return Ok(ok);
         }
-        Command::Index { .. } => unreachable!(),
+        Command::Index { .. } | Command::Data { .. } | Command::Preview { .. } => unreachable!(),
     };
     result["ok"] = true.into();
     result["region"] = info["region"].clone();

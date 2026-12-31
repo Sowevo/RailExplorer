@@ -7,6 +7,8 @@
 
 ```sh
 rail --version
+rail preview --help
+rail data list --offline
 rail validate --db demo.db
 rail route --offline --db demo.db --from Start --via Hub --to End --summary
 ```
@@ -23,11 +25,10 @@ Linux 包面向 glibc 系统。macOS 和 Windows 包未做开发者证书签名�
 
 ## 需要真实路线时
 
-安装测试用的是虚拟轨道。用户已有 v3 数据库时直接复用。否则按需打开[中日数据库](https://github.com/Sowevo/RailExplorer/releases/tag/data-v3-20261230)，下载所需的 `china.zip` 或 `japan.zip` 和**数据发布页**中的 `SHA256SUMS`，核对后分别解压至 `china` 或 `japan` 文件夹。每个文件夹内的数据库都叫 `rail.db`，请分开存放。升级 CLI 可保留原 v3 库。
+安装验证只用自带的虚拟轨道，不必提前下载地区库。首次真实查询时按需使用 `--region china` 或 `--region japan`，CLI 会校验并安装对应的 v3 数据库。用户已有本地库时传 `--db 文件路径`，不会触发自动下载。升级兼容的程序可复用原库。
 
 ```sh
-rail validate --db china/rail.db --region china
-rail route --db china/rail.db --mode rail --from 北京南 --to 上海虹桥 --line 京沪高铁 -o jinghu.kml
+rail route --region china --mode rail --from 北京南 --to 上海虹桥 --line 京沪高铁 -o jinghu.kml --preview jinghu.png
 ```
 
-程序本身全程离线。用户要求离线时禁止代为联网下载。其他地区可通过 `rail index` 从本地 OSM PBF 建库。地图数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，ODbL 1.0。
+用户要求离线时加 `--offline`，只使用已有数据库，去掉 PNG 预览参数。单独给已有 KML 生成图片用 `rail preview jinghu.kml -o map.png`，只需联网请求可见底图，不需要地区数据库。详见[使用说明](https://github.com/Sowevo/RailExplorer#自动管理地区数据库)。地图数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，ODbL 1.0。

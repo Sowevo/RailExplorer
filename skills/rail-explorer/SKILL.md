@@ -1,15 +1,16 @@
 ---
 name: rail-explorer
-description: 使用 Rail Explorer Rust CLI 搜索 OSM 铁路、地铁、轻轨和单轨，按站点和坐标推算乘车行程，检查选轨与换乘并导出 KML、GPX 或 GeoJSON。适用于铁路旅行轨迹补录、世界迷雾和铁路连通性检查。
+description: 使用 Rail Explorer Rust CLI 搜索 OSM 铁路、地铁、轻轨和单轨，按站点和坐标推算乘车行程，检查选轨与换乘并导出 KML、GPX、GeoJSON 或在线地图 PNG 预览。适用于铁路旅行轨迹补录、世界迷雾和铁路连通性检查。
 ---
 
 # 铁路轨迹补录
 
 ## 准备数据
 
-- 先确认 `rail --version` 为 Rust 版。安装或获取地区文件请读[安装指南](https://github.com/Sowevo/RailExplorer/blob/main/docs/agent-install.md)。无需 Docker。使用已安装程序的真实路径，避免调用旧 Python 版。
-- 本版明确传入 `--db`。优先使用用户指定的 v3 文件。用 `rail info --db china/rail.db` 核对地区、数据日期、格式。首次使用一个库时运行 `rail validate --db china/rail.db`。不要用演示库计算真实行程。用户要求离线时仅使用本地数据。
-- 中国和日本各有一份预建库。其他地区可运行 `rail index local.osm.pbf --region local --db local.db`。只有在用户需要且资源允许时才从原始文件建库。输出文件需使用未占用的路径。
+- 先确认 `rail --version` 为 0.4.0 或更高版本。安装或获取地区文件请读[安装指南](https://github.com/Sowevo/RailExplorer/blob/main/docs/agent-install.md)。无需 Docker。使用已安装程序的真实路径，避免调用旧 Python 版。
+- 优先使用用户指定的数据库或目录，用 `rail info --db /path/to/rail.db` 核对地区和日期。用户没有指定路径时，按需传 `--region china` 或 `--region japan`。先用 `rail data list --offline` 查本地状态。安装验证时不预下载。首次真实查询会按地区下载并校验预建库。用户要求离线时所有命令加 `--offline`，不得代为下载。
+- 联网时可用 `rail data check` 查看更新。用户要求最新时用 `rail data update china` 等显式更新，核对返回的 `data_date`。自动更新失败可能沿用旧版，应如实说明。同一行程后续查询可加 `--offline` 固定使用本地数据。只在用户明确要求时回退、清理或移除托管库。
+- 用户已有其他地区的原始 PBF 时，用 `rail index local.osm.pbf --region local --db local.db` 自建。不要因自动安装失败就擅自下载全量原始地图。演示库只用于安装测试。
 
 ## 为每个乘车段判断交通方式
 
@@ -26,11 +27,11 @@ description: 使用 Rail Explorer Rust CLI 搜索 OSM 铁路、地铁、轻轨�
 - 限定线路用 `--line`，偏好用 `--prefer-line`，排除用 `--avoid-line`。支持名称、ref、`r9405634` 或 `w845559692`。纯数字解释为 ref。单个 Way 通常只覆盖一小段。不得私自放宽用户约束。
 
 ```sh
-rail station "Guangzhou South" --lang en --db china/rail.db
-rail line 京沪高铁 --db china/rail.db
-rail nearby --point 北京南 --radius 200 --db china/rail.db
-rail route --db china/rail.db --mode rail --from 北京南 --via 济南西 --via 南京南 --to 上海虹桥 --details -o jinghu.kml
-rail build transfer.json --db china/rail.db -o transfer.geojson
+rail station "Guangzhou South" --lang en --region china
+rail line 京沪高铁 --region china
+rail nearby --point 北京南 --radius 200 --region china
+rail route --region china --mode rail --from 北京南 --via 济南西 --via 南京南 --to 上海虹桥 --details -o jinghu.kml
+rail build transfer.json --region china -o transfer.geojson
 ```
 
 `transfer.json` 随安装包提供。自定义换乘文件也可采用以下格式。
@@ -42,5 +43,10 @@ rail build transfer.json --db china/rail.db -o transfer.geojson
 ## 交付前核对
 
 - 读取标准输出 JSON，核对 `ok`、`distance_m`、每段的 `stations`、`lines`、`checks.alerts` 和整体 `warnings`。关注大偏移、绕行、折返和异常换线。`--details` 给出有方向的轨道片段，`--diagnostics` 给出候选、展开状态、耗时及进程峰值内存。
-- 批量请求用 `rail batch --input requests.jsonl --db china/rail.db --summary`，一行一个单段或完整行程对象。逐行检查 `row` 和 `ok`，有失败时退出码为 1。无法连通时说明出错位置和限制，保留用户给定的站点与坐标。
-- 用 `-o` 指定新的 `.kml`、`.gpx` 或 `.geojson` 文件。告诉用户实际文件位置、数据日期、推算里程、换乘和异常。当前版本不生成 PNG。结果来自 OpenStreetMap 铁路网，只能推算轨迹，不能核实实际车次、站台或调度。地图数据 © OpenStreetMap contributors，ODbL 1.0。
+- 批量请求用 `rail batch --input requests.jsonl --region china --summary`，一行一个单段或完整行程对象。逐行检查 `row` 和 `ok`，有失败时退出码为 1。无法连通时说明出错位置和限制，保留用户给定的站点与坐标。
+- 用 `-o` 指定新的 `.kml`、`.gpx` 或 `.geojson` 文件。告诉用户实际文件位置、数据日期、推算里程、换乘和异常。结果来自 OpenStreetMap 铁路网，只能推算轨迹，不能核实实际车次、站台或调度。地图数据 © OpenStreetMap contributors，ODbL 1.0。
+
+## 生成 PNG
+
+- 用户需要预览时，核对路线后给 `route` 或 `build` 添加 `--preview trip.png`，可与 `-o trip.kml` 同时使用。已有 KML 直接用 `rail preview trip.kml -o trip.png`，无需建库和重新寻路。默认自动选择尺寸，必要时传 `--size 1600x1200`。
+- 底图请求会暴露大致区域与缩放等级，KML 留在本地。只对需要展示的最终路线按需生成，保留 OpenStreetMap 署名。禁止批量预取瓦片。离线请求不尝试 PNG，即使已有瓦片缓存也不支持。若收到 `preview_failed`，检查 `output`，保留已导出的轨迹并说明图片生成失败。

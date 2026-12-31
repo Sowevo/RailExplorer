@@ -1,8 +1,8 @@
 # Rail Explorer
 
-根据 OpenStreetMap 铁路网补画旅行轨迹。给出起点、终点和可选的途经点，`rail` 会沿可连接的轨道推算路线，并导出 KML、GPX 或 GeoJSON。支持铁路、地铁、轻轨和单轨。
+根据 OpenStreetMap 铁路网补画旅行轨迹。给出起点、终点和可选的途经点，`rail` 会沿可连接的轨道推算路线，并导出 KML、GPX 或 GeoJSON，也能生成带在线地图底图的 PNG。支持铁路、地铁、轻轨和单轨。
 
-**[下载正式版](https://github.com/Sowevo/RailExplorer/releases/latest)** · [中日数据库](https://github.com/Sowevo/RailExplorer/releases/tag/data-v3-20261230) · [安装指南](docs/agent-install.md) · [实测](docs/validation.md) · [重写方案](docs/rust-rewrite.md) · [旧版网页项目](https://github.com/Sowevo/rail-explorer)
+**[下载正式版](https://github.com/Sowevo/RailExplorer/releases/latest)** · [数据清单](data/manifest.json) · [安装指南](docs/agent-install.md) · [实测](docs/validation.md) · [重写方案](docs/rust-rewrite.md) · [旧版网页项目](https://github.com/Sowevo/rail-explorer)
 
 ## 让 Agent 安装
 
@@ -23,13 +23,43 @@ https://github.com/Sowevo/RailExplorer/blob/main/docs/agent-install.md
 ./rail route --db demo.db --from Start --via Hub --to End --summary
 ```
 
-安装包自带虚拟小样本。真实行程请从[数据库发布页](https://github.com/Sowevo/RailExplorer/releases/tag/data-v3-20261230)按需下载 `china.zip` 或 `japan.zip`，校验后解压到各自目录，用 `--db` 指定文件。例如运行以下命令。
+安装包自带的虚拟网络只用于验证。实际查询时用 `--region` 选择地区，首次联网按需下载预建库。已有 v3 数据库可以直接用 `--db` 指定路径。
+
+## 寻路和在线预览
 
 ```sh
-./rail route --db china/rail.db --from 北京南 --to 上海虹桥 --mode rail --line 京沪高铁 -o trip.kml
+./rail route --region china --mode rail --from 北京南 --to 上海虹桥 --line 京沪高铁 -o trip.kml --preview trip.png
+./rail route --region japan --mode rail --from 湯河原 --to 真鶴 --summary
+./rail build transfer.json --region china --preview transfer.png
+./rail preview trip.kml -o large.png --size 1600x1200
 ```
 
-CLI 与数据库独立发布，升级 CLI 可继续使用已有 v3 库。当前版本支持本地 PBF 建库和离线查询。旧项目的 SQLite v2 库需要从原始 PBF 重新生成。在线 PNG、数据库自动管理、自动更新地区数据和 Web 迁移仍在计划中。
+`rail preview` 只需要本地 KML，支持多段 LineString 和文件内的线色样式。只读取坐标与样式，不跟随 KML 中的外部链接。`route` 和 `build` 可以只传 `--preview`，也可以同时导出轨迹。若底图请求失败，程序保留已写好的轨迹并返回 `preview_failed` 和文件路径。所有输出使用新文件名。
+
+- 默认按轨迹方向选择尺寸。指定 `--size 宽x高` 时每边 600 到 3200 像素，长边最多为短边的 2.5 倍。KML 最大 32 MiB。
+- 请求 PNG 时，程序根据可见范围读取并缓存 [OpenStreetMap 标准瓦片](https://operations.osmfoundation.org/policies/tiles/)。只发送瓦片编号，服务方能推知大致区域和缩放等级。KML、站名和用户行程留在本地。请保留图中署名，勿批量下载瓦片或预取地图。
+- `--offline` 或 `RAIL_OFFLINE=1` 禁止程序联网。有缓存时也会在寻路和写文件前拒绝 PNG 请求，返回 `preview_offline`。已有数据库时仍可离线搜索、规划和导出轨迹。
+- 预览使用系统字体。如中文或日文站名缺字，可通过 `RAIL_PREVIEW_FONT` 指定覆盖所需文字的 TTF、OTF 或 TTC 文件。没有合适字体时会退回通用标记。
+
+## 自动管理地区数据库
+
+```sh
+./rail data list                # 可用地区、压缩前后大小、已装版本
+./rail data list --offline      # 本地状态及缓存的清单
+./rail data install japan       # 提前安装，也可修复损坏的当前库
+./rail data check               # 只刷新清单，查看 update
+./rail data update japan        # 显式更新并解除回退锁定
+./rail data update --all        # 仅更新已经托管的地区
+./rail data rollback japan      # 交换当前版与上一版，暂停自动更新
+./rail data clean               # 清理多余版本和断点文件
+./rail data remove japan        # 删除该地区的托管库，包括回退版本
+```
+
+- `station`、`line`、`nearby`、`route`、`build`、`batch` 使用 `--region china` 或 `--region japan` 时按需安装。`build` 也接受 JSON 顶层的 `region`。`info` 与 `validate` 只检查已有库。未指定地区或路径时读取当前目录的 `rail.db`。
+- 程序从 [v3 清单](data/manifest.json) 查找对应地区的数据包，断点续传并分别核对 ZIP 和数据库的 SHA-256，校验地区、版本、元数据和索引后再切换。保留上一版以便回退。自动更新失败会提示并沿用有效旧库，显式更新失败则返回非零退出码。
+- 默认数据日期满 7 天才检查更新，每个地区自动检查最多每天一次。可设 `RAIL_AUTO_UPDATE=30d` 或 `never`。禁用自动更新仍允许首次安装，完全断网请用 `--offline`。回退后运行 `rail data update 地区` 恢复。
+- 缓存默认在用户目录的 `.cache/rail-explorer/v3` 下，可用 `RAIL_CACHE_DIR` 更改。指定 `--db`、`--data-dir` 或 `RAIL_DATA_DIR` 时，查询只使用给定文件或目录。自建库与手动解压的库不会被自动管理。使用可信镜像可设置 `RAIL_MANIFEST_URL` 为 HTTPS 清单地址。
+- CLI 与数据独立发布。升级程序可继续使用已有 v3 库，v2 库需从 PBF 重建。当前自动管理针对预建的 SQLite 文件。其他地区可从本地 PBF 自行建库。
 
 ## 从源码构建
 
@@ -57,7 +87,7 @@ cargo build --release --locked
 ./target/release/rail route --db china.db --mode rail --from 北京南 --via 济南西 --via 南京南 --to 上海虹桥 --details -o jinghu.kml
 ```
 
-`rail index` 和 `rail-index` 调用同一个 Rust 建库器。`--db` 直接指定文件，`--data-dir` 指定包含 `rail.db` 的目录，也可通过 `RAIL_DATA_DIR` 设定默认路径。查询时 `--region` 用于核对已打开数据库的地区。当前版本不联网下载数据。
+`rail index` 和 `rail-index` 调用同一个 Rust 建库器。`--db` 直接指定文件，`--data-dir` 指定包含 `rail.db` 的目录，也可通过 `RAIL_DATA_DIR` 设定默认路径。指定本地路径时，`--region` 用于核对已打开数据库的地区。
 
 - **交通方式**按乘车段指定。铁路和高铁用 `--mode rail`，地铁用 `--mode subway`，另有 `light_rail` 和 `monorail`。省略时 CLI 根据起点附近的轨道推断，换乘枢纽可能出现歧义。参见 [Agent 选轨说明](skills/rail-explorer/SKILL.md)。
 - **站点输入**可混用站名、站点 ID 和 WGS84 坐标，顺序为纬度、经度。搜索匹配 OSM 多语言标签，`--lang` 指定显示语言。遇到重名时请核对坐标并使用要素 ID。

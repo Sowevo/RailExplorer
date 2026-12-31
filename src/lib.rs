@@ -1,9 +1,12 @@
+pub mod data;
 mod geo;
 pub mod index;
 pub mod journey;
 mod memory;
 mod names;
+mod network;
 mod pbf;
+pub mod preview;
 pub mod routing;
 pub mod store;
 use serde_json::{Value, json};

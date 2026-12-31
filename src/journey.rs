@@ -1,7 +1,7 @@
 use crate::{
     failure,
     geo::{self, Point},
-    problem,
+    preview, problem,
     routing::{self, Leg, Route, Span, round},
     store,
 };
@@ -16,7 +16,7 @@ use std::{collections::HashMap, path::Path, time::Instant};
 pub struct Spec {
     legs: Vec<Leg>,
     title: Option<String>,
-    region: Option<String>,
+    pub region: Option<String>,
 }
 impl Spec {
     pub fn single(leg: Leg) -> Self {
@@ -32,6 +32,7 @@ pub struct Options<'a> {
     pub summary: bool,
     pub diagnostics: bool,
     pub lang: Option<&'a str>,
+    pub preview: Option<preview::Target<'a>>,
 }
 
 fn overlaps(db: &Connection, spans: &[Span]) -> Result<(f64, f64)> {
@@ -231,6 +232,9 @@ pub fn plan(
     }
     let mut legs = vec![];
     let mut tracks = vec![];
+    let as_kml = output
+        .and_then(Path::extension)
+        .is_some_and(|e| e.eq_ignore_ascii_case("kml"));
     let mut total = 0.;
     let mut warnings = vec!["基于 OSM 轨道和站点偏移推算，未核实车次、站台或调度。".to_owned()];
     for (i, l) in spec.legs.iter().enumerate() {
@@ -241,10 +245,14 @@ pub fn plan(
             fields["leg"] = (i + 1).into();
             problem(&code, &msg, fields)
         })?;
-        let kml = output
-            .and_then(Path::extension)
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("kml"));
-        let mut leg = report(db, route, opts, i, output.map(|_| &mut tracks), kml)?;
+        let mut leg = report(
+            db,
+            route,
+            opts,
+            i,
+            (output.is_some() || opts.preview.is_some()).then_some(&mut tracks),
+            as_kml || opts.preview.is_some(),
+        )?;
         let alerts = leg["checks"]["alerts"].as_array().unwrap();
         if !alerts.is_empty() {
             warnings.push(format!(
@@ -283,15 +291,48 @@ pub fn plan(
         legs.push(leg);
     }
     if let Some(file) = output {
+        // Keep non-KML output independent of colour changes in the optional map.
+        let mut joined = Vec::<Track>::new();
+        if opts.preview.is_some() && !as_kml {
+            for t in &tracks {
+                if let Some(prev) = joined.last_mut()
+                    && prev.leg == t.leg
+                    && prev.points.last() == t.points.first()
+                {
+                    prev.points.extend_from_slice(&t.points[1..]);
+                } else {
+                    joined.push(Track {
+                        leg: t.leg,
+                        points: t.points.clone(),
+                        colour: String::new(),
+                    });
+                }
+            }
+        }
         export(
             file,
             spec.title.as_deref().unwrap_or("轨道行程"),
             &legs,
-            &tracks,
+            if joined.is_empty() { &tracks } else { &joined },
         )?
     }
     let mut result = json!({"ok":true,"region":info["region"],"data_date":info["data_date"],"estimated":true,
         "warnings":warnings,"distance_m":round(total),"legs":legs,"output":output});
+    if let Some(target) = opts.preview {
+        let lines = tracks
+            .iter()
+            .map(|track| {
+                let rgb = u32::from_str_radix(&track.colour, 16).unwrap_or(0x1976d2);
+                preview::Line {
+                    name: legs[track.leg]["name"].as_str().unwrap_or(""),
+                    rgb: [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8],
+                    points: &track.points,
+                }
+            })
+            .collect::<Vec<_>>();
+        result["preview"] =
+            preview::render(&lines, target, total).map_err(|e| preview::failed(e, output))?;
+    }
     if opts.diagnostics {
         result["diagnostics"] = json!({
             "elapsed_ms": started.elapsed().as_secs_f64() * 1000.,
