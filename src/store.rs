@@ -8,7 +8,11 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
@@ -426,6 +430,56 @@ pub fn shape(db: &Connection, wid: i64) -> Result<Shape> {
     Ok(shape)
 }
 
+// Geometry belongs to one read-only database and one continuous leg.
+// Never cache projections, station permissions or routing decisions.
+pub(crate) struct Shapes<'a> {
+    db: &'a Connection,
+    cache: RefCell<ShapeCache>,
+}
+
+#[derive(Default)]
+struct ShapeCache {
+    ways: HashMap<i64, Rc<Shape>>,
+    points: usize,
+    reads: usize,
+    hits: usize,
+}
+
+impl<'a> Shapes<'a> {
+    pub(crate) fn new(db: &'a Connection) -> Self {
+        Self {
+            db,
+            cache: RefCell::default(),
+        }
+    }
+
+    pub(crate) fn get(&self, way: i64) -> Result<Rc<Shape>> {
+        let mut cache = self.cache.borrow_mut();
+        if let Some(hit) = cache.ways.get(&way).cloned() {
+            cache.hits += 1;
+            return Ok(hit);
+        }
+        let result = Rc::new(shape(self.db, way)?);
+        cache.reads += 1;
+        // Bound both the map and its backing geometry on long itineraries.
+        // An oversized way is still read and processed in full.
+        if cache.ways.len() < 2_048 && cache.points + result.points.len() <= 16_384 {
+            cache.points += result.points.len();
+            cache.ways.insert(way, result.clone());
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn stats(&self) -> (usize, usize) {
+        let cache = self.cache.borrow();
+        (cache.reads, cache.hits)
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self.cache.get_mut() = ShapeCache::default();
+    }
+}
+
 #[derive(Serialize, Clone)]
 pub struct Nearby {
     pub way_id: i64,
@@ -446,6 +500,55 @@ pub struct Nearby {
     pub group: Option<i64>,
 }
 
+pub(crate) fn search_bounds(p: Point, radius: f64) -> [f64; 4] {
+    let lat = (radius / geo::EARTH).to_degrees();
+    let cos = (p[0].abs() + lat).min(90.).to_radians().cos();
+    let lon = (lat / cos).min(180.);
+    [p[0] - lat, p[0] + lat, p[1] - lon, p[1] + lon]
+}
+
+// The first box includes the search circle. The second lies entirely inside
+// it, using the widest parallel in that box for a conservative longitude.
+pub(crate) fn nested_bounds(p: Point, radius: f64) -> [f64; 8] {
+    let [south, north, west, east] = search_bounds(p, radius);
+    let [lat, lon] = p;
+    let dy = (radius / geo::EARTH).to_degrees() / std::f64::consts::SQRT_2;
+    let dx = dy / (lat.abs() - dy).max(0.).to_radians().cos();
+    [
+        south,
+        north,
+        west,
+        east,
+        lat - dy,
+        lat + dy,
+        lon - dx,
+        lon + dx,
+    ]
+}
+
+// A conservative distance to a way's R-tree box. Latitude and longitude
+// gaps independently lower-bound the two terms of the haversine. Use the
+// smallest cosine in the box and allow for wraparound at the antimeridian.
+fn box_distance(p: Point, [south, north, west, east]: [f64; 4]) -> f64 {
+    let lat = (south - p[0]).max(p[0] - north).max(0.);
+    let lon = (west - p[1])
+        .max(p[1] - east)
+        .max(0.)
+        .min((360. + p[1] - east).max(0.))
+        .min((360. + west - p[1]).max(0.));
+    let cos = south.abs().max(north.abs()).min(90.).to_radians().cos();
+    let h = (lat.to_radians() * 0.5).sin().powi(2)
+        + p[0].to_radians().cos() * cos * (lon.to_radians() * 0.5).sin().powi(2);
+    // Chord length is no greater than arc length. Keep ties and roundoff.
+    2. * geo::EARTH * h.sqrt() - 0.001
+}
+
+pub(crate) enum TrackFilter {
+    Skip,
+    Keep,
+    Example(&'static str),
+}
+
 pub fn nearby(
     db: &Connection,
     p: Point,
@@ -453,28 +556,69 @@ pub fn nearby(
     mode: Option<&str>,
     avoid_service: bool,
 ) -> Result<Vec<Nearby>> {
-    let lat = (radius / geo::EARTH).to_degrees();
-    let cos = (p[0].abs() + lat).min(90.).to_radians().cos();
-    let lon = (lat / cos).min(180.);
-    let mut stmt=db.prepare_cached("SELECT w.id,w.name,w.ref,w.mode,w.service,w.oneway,w.highspeed,w.usage,w.maxspeed,w.labels
-        FROM way_bounds b CROSS JOIN ways w ON b.id=w.id WHERE b.max_lat>=?1 AND b.min_lat<=?2 AND b.max_lon>=?3 AND b.min_lon<=?4")?;
-    let mut rows = stmt.query(params![p[0] - lat, p[0] + lat, p[1] - lon, p[1] + lon])?;
+    nearby_where(
+        db,
+        p,
+        radius,
+        |_, kind, service| {
+            if mode.is_none_or(|m| m == kind) && (!avoid_service || service.is_none()) {
+                TrackFilter::Keep
+            } else {
+                TrackFilter::Skip
+            }
+        },
+        |way| Ok(Rc::new(shape(db, way)?)),
+    )
+}
+
+// Apply metadata restrictions before fetching or projecting a polyline.
+pub(crate) fn nearby_where(
+    db: &Connection,
+    p: Point,
+    radius: f64,
+    accept: impl Fn(i64, &str, Option<&str>) -> TrackFilter,
+    load: impl Fn(i64) -> Result<Rc<Shape>>,
+) -> Result<Vec<Nearby>> {
+    let mut stmt=db.prepare_cached("SELECT w.id,w.name,w.ref,w.mode,w.service,w.oneway,w.highspeed,w.usage,w.maxspeed,w.labels,
+        b.min_lat,b.max_lat,b.min_lon,b.max_lon FROM way_bounds b CROSS JOIN ways w ON b.id=w.id WHERE b.max_lat>=?1 AND b.min_lat<=?2 AND b.max_lon>=?3 AND b.min_lon<=?4")?;
+    let mut rows = stmt.query(search_bounds(p, radius))?;
     let mut near = vec![];
+    let mut examples = HashMap::<_, f64>::new();
     while let Some(r) = rows.next()? {
         let way_id = r.get(0)?;
-        let kind: String = r.get(3)?;
-        let service: Option<String> = r.get(4)?;
-        if mode.is_some_and(|v| v != kind) || avoid_service && service.is_some() {
+        let kind = r.get_ref(3)?.as_str()?;
+        let service = r.get_ref(4)?.as_str_or_null()?;
+        let filter = accept(way_id, kind, service);
+        if matches!(filter, TrackFilter::Skip) {
             continue;
         }
-        let (offset_m, snapped_point, pos) = geo::project(&shape(db, way_id)?.points, p);
+        let lower = box_distance(p, [r.get(10)?, r.get(11)?, r.get(12)?, r.get(13)?]);
+        if lower > radius {
+            continue;
+        }
+        // Routing only displays the nearest rejection per (reason, line).
+        // Never prune an eligible track or an example that could win a tie.
+        let example = if let TrackFilter::Example(reason) = filter {
+            let key = r.get::<_, Option<String>>(1)?.or(r.get(2)?);
+            let best = examples.entry((reason, key)).or_insert(radius);
+            if lower > *best {
+                continue;
+            }
+            Some(best)
+        } else {
+            None
+        };
+        let (offset_m, snapped_point, pos) = geo::project(&load(way_id)?.points, p);
         if offset_m <= radius {
+            if let Some(best) = example {
+                *best = best.min(offset_m);
+            }
             near.push(Nearby {
                 way_id,
                 name: r.get(1)?,
                 reference: r.get(2)?,
-                mode: kind,
-                service,
+                mode: kind.to_owned(),
+                service: service.map(str::to_owned),
                 oneway: r.get(5)?,
                 highspeed: r.get(6)?,
                 usage: r.get(7)?,
@@ -538,4 +682,58 @@ pub fn colour(db: &Connection, way: i64, leg: usize) -> Result<String> {
     } else {
         palette[leg % palette.len()].to_owned()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_geometry_does_not_reuse_the_projection_or_outlive_the_leg() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch(
+            "INSERT INTO nodes VALUES (1,0,0),(2,0,100000);
+             INSERT INTO ways(id,mode) VALUES (10,'rail');
+             INSERT INTO way_bounds VALUES (10,0,0,0,0.01);
+             INSERT INTO way_nodes VALUES (10,0,1,1),(10,1,2,1);",
+        )?;
+        let mut shapes = Shapes::new(&db);
+        for lon in [0.002, 0.008] {
+            let hits = nearby_where(
+                &db,
+                [0., lon],
+                100.,
+                |_, _, _| TrackFilter::Keep,
+                |way| shapes.get(way),
+            )?;
+            assert_eq!(hits.len(), 1);
+            assert!((hits[0].pos - lon / 0.01).abs() < 1e-9);
+        }
+        assert_eq!(shapes.stats(), (1, 1));
+        shapes.clear();
+        shapes.get(10)?;
+        assert_eq!(shapes.stats(), (1, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn box_lower_bound_includes_ties_high_latitudes_and_wrapping() {
+        for (p, bounds, point) in [
+            ([0., 0.], [0., 0., 0., 1.], [0., 0.]),
+            (
+                [75., 100.],
+                [75.001, 75.1, 100.002, 100.004],
+                [75.001, 100.002],
+            ),
+            (
+                [-88., -179.999],
+                [-88.1, -87.9, 179.998, 179.999],
+                [-88., 179.999],
+            ),
+        ] {
+            assert!(box_distance(p, bounds) <= geo::distance(p, point));
+        }
+        assert!(box_distance([0., 0.], [0.004, 0.005, 0.004, 0.005]) > 500.);
+    }
 }

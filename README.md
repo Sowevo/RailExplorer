@@ -89,20 +89,45 @@ cargo build --release --locked
 
 `rail index` 和 `rail-index` 调用同一个 Rust 建库器。`--db` 直接指定文件，`--data-dir` 指定包含 `rail.db` 的目录，也可通过 `RAIL_DATA_DIR` 设定默认路径。指定本地路径时，`--region` 用于核对已打开数据库的地区。
 
+建库时自动应用[已核查的修正规则](data/README.md)，使用 `rail info` 查看修正记录。可用 `rail validate --db rail.db --direction-gaps` 只读排查疑似单向断点。已有数据库保持不变。
+
 - **交通方式**按乘车段指定。铁路和高铁用 `--mode rail`，地铁用 `--mode subway`，另有 `light_rail` 和 `monorail`。省略时 CLI 根据起点附近的轨道推断，换乘枢纽可能出现歧义。参见 [Agent 选轨说明](skills/rail-explorer/SKILL.md)。
 - **站点输入**可混用站名、站点 ID 和 WGS84 坐标，顺序为纬度、经度。搜索匹配 OSM 多语言标签，`--lang` 指定显示语言。遇到重名时请核对坐标并使用要素 ID。
-- **连续途经**用 `--via`，支持多个按顺序经过的站点。到达和离开同一个途经点时保持轨道连续。
+- **连续途经**用 `--via`，支持多个按顺序经过的站点。到达和离开同一个途经点时保持轨道连续。起终站额外考虑 100 米内的合格轨道，途经站优先补选相邻站共有线路和同线平行轨道。仍遵守 OSM 单向限制。
+- **区间外停站**用 `--context-before` 和 `--context-after` 提供同一趟车在上车前、下车后的已知停站，按行车顺序重复传站名或车站 ID。它们只辅助铁路选线，不延长乘车区间或导出轨迹。JSON 每段可用 `context_before`、`context_after`，值为字符串或字符串数组。见[宁杭六趟对照](docs/validation.md#南京到杭州的区间外停站)。
+- **相邻站选轨**在铁路模式下，从各站 3 公里内的轨道反查 `route=railway`，递归展开子关系，按共享节点筛选连通部分。连续覆盖和线路延续性相同时，优先选择在更多同线途经站有合格轨道的线路。相邻两段参加比较的线路都有明确的 `highspeed` 类别时，才比较类别是否延续。相邻两段都选中同一条铁路的同一连通部分，且共同车站有贴近站点的成员股道时，只有一条候选线路的区间也会延续该偏好。车站 500 米内没有该线路的候选轨道时，仍保留 3 公里内的线路，允许经联络线进出站。用户给出的软偏好优先。严格锁线仍要求实际路径都在限定范围内。
+- **站内接轨**从候选股道的投影处核对来向和去向，补入能贯通两侧、可能被距离筛掉的股道。进出线不通时可尝试其他连通线路，必要时扩至 10 公里查找联络线。停车投影仍限车站 500 米和坐标 100 米。用 `--diagnostics` 查看 `shared_railways`、`station_links` 和 `service_tracks`，用 `--details` 查看最终线路顺序。
+- **道岔和渡线**在两个输入点之间，禁止原地掉头和经过道岔时转向超过 90°。若有多个合法出口，比较两侧各至多 30 米的轨迹、服务轨属性、同名及转角。存在唯一推荐时其他分支额外计 1 米代价。用 `--diagnostics` 查看各区间的 `expanded_by_segment`。
+- **轨道用途**默认允许经过及停靠所有带 `service` 标签的轨道，包括场线 `yard`、专用线 `spur`、侧线 `siding` 和渡线 `crossover`。无需站台记录。连续经过这类轨道的基础寻路代价为 `500 米 + 3 × 实际长度`，切换类型、跨越道岔或途经点不重复收费。回到正线再进入才重新计算。里程、限速时间和绕行上限按实际距离计算。传 `--avoid-service` 同时禁止通行和停靠。
+- **核对轨道用途**用 `stations[].service` 查看所选停靠轨道的标记。出现 `service_stop` 时请核实停车位置。诊断字段 `service_tracks` 列出区间、轨道用途、Way ID 和距离，`service_cost` 汇总连续进入次数、里程和额外代价。地图连通不能证明客车获准在此行驶或停靠。[中国全量库对照](docs/validation.md#所有服务轨道参与寻路)包含内江北接轨案例。
+- **局部恢复**若目标站仍有未尝试的合格轨道，可按原方向从当前区间末端最多回退 10 条 Way，保留已走通的前缀并重新接轨。查看 `local_recovery` 判断是否接回。操作不改变停站，也不在断点间补画直线。
+- **折返检查**首轮掉头代价为 0 米。若选中的路径在途经点沿原股道掉头，或首轮搜索无解，程序从该乘车段起点重搜一次，每次掉头计等效 10 公里，不增加实际里程或理论时间。两轮共用 50 万状态预算，每轮最多扩大一次候选。单次连续原路返回最多 5 公里，途中停站继续累计，独立折返分别计算。用 `--diagnostics` 查看重搜原因 `reversal_retry`、排除次数 `backtrack_pruned` 和最终掉头代价 `reversal_cost`。见[44 趟两轮寻路对照](docs/validation.md#两轮寻路对照)和[京沈七趟对照](docs/validation.md#唐山站折返与线路延续)。
 - **换乘**用 `rail build` 读取含 `legs` 数组的 JSON，分段选轨，不填补站内步行线。
-- **线路约束**用 `--line` 指定可走的轨道，`--prefer-line` 和 `--avoid-line` 表示偏好和排除。均可按名称、编号、关系 ID 或 Way ID 选择。纯数字按编号处理。
-- **结果核对**用 `--details` 查看有方向的轨道区间，`--diagnostics` 查看选轨候选、耗时、展开状态数和进程峰值内存。输出文件格式由 `-o` 指定的扩展名决定。
+- **线路约束**用 `--line` 严格限定全程轨道，包含进出站。车站在 500 米内、坐标在 100 米内必须有符合约束的轨道。允许走联络线时用 `--prefer-line`，让指定线路优先参与选轨和寻路。用 `--avoid-line` 排除线路。均可按名称、编号、关系 ID 或 Way ID 选择。纯数字按编号处理。
+- **结果核对**用 `--details` 查看有方向的轨道区间，`--diagnostics` 查看选轨候选、耗时、展开状态数和进程峰值内存。失败时在顶层 `diagnostics` 查看候选、被过滤的轨道示例和重试情况。输出文件格式由 `-o` 指定的扩展名决定。
 
 ```sh
 ./target/release/rail route --db china.db --from 22.8944252,113.3140847 --via 虎门 --to 22.7053673,113.9498735 -o guangshen.gpx
+./target/release/rail route --db china.db --mode rail --context-before 徐州 --from 南京 --via 常州 --via 无锡 --via 上海松江 --via n8789087280 --to 杭州 --diagnostics
 ./target/release/rail build examples/transfer.json --db china.db -o transfer.geojson
 ./target/release/rail batch --db china.db --input tests/china.jsonl --summary
 ```
 
 `batch` 支持从标准输入逐行读取 JSON。标准输出为 JSON 或 JSONL，进度信息写入标准错误。退出码 0 表示成功，1 表示至少一条请求失败，2 表示命令行参数错误。`tests/china.jsonl` 有意包含无效坐标等错误用例，整批预期退出码为 1。
+
+## 分段里程和理论运行时间
+
+`route`、`build` 和 `batch` 的 JSON 在 `legs[].segments[]` 中按输入顺序列出相邻点之间的区间，`--summary` 也保留这些字段。每段的 `distance_m` 是选中路径的实际轨道长度。`speed_covered_m` 与 `speed_coverage_pct` 分别表示有可解析 OSM `maxspeed` 的里程和里程占比。
+
+`theoretical_time_s` 将每段已覆盖轨道的长度除以对应限速后累加，单位为秒。请结合 `time_scope` 解读。
+
+| 值 | 时间范围 |
+|---|---|
+| `complete` | 整个区间均有可用限速 |
+| `covered_only` | 只累计有可用限速的部分，不为缺失里程补速度 |
+| `unknown` | 无可用限速，时间为 `null` |
+
+时间不含加减速、停站及调度等待。CLI 不接入时刻表。Agent 可参考 [Skill](skills/rail-explorer/SKILL.md) 对照计划到发时间，排查绕行或地图标注问题。
 
 ## 数据和使用范围
 

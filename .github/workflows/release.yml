@@ -3,7 +3,7 @@ on:
   push:
     tags: ['v*.*.*']
     branches: [main]
-    paths: ['Cargo.*', 'src/**', 'tests/**', 'skills/**', '.github/workflows/release.yml']
+    paths: ['Cargo.*', 'src/**', 'data/corrections.json', 'tests/**', 'skills/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:

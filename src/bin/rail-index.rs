@@ -15,11 +15,19 @@ struct Args {
     db: PathBuf,
     #[arg(long, default_value = "custom")]
     region: String,
+    /// Use this JSON rule list instead of the built-in corrections
+    #[arg(long)]
+    corrections: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    match index::build(&args.source, &args.db, &args.region) {
+    match index::build_with_corrections(
+        &args.source,
+        &args.db,
+        &args.region,
+        args.corrections.as_deref(),
+    ) {
         Ok(mut info) => {
             info["ok"] = true.into();
             info["database"] = json!(args.db);

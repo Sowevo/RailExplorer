@@ -52,6 +52,7 @@ struct Report {
     details: bool,
     #[arg(long)]
     summary: bool,
+    /// Include candidate selection, rejected tracks and search statistics, including failures
     #[arg(long)]
     diagnostics: bool,
 }
@@ -64,6 +65,16 @@ struct Render {
     #[arg(long, requires = "preview")]
     size: Option<preview::Size>,
 }
+#[derive(Args)]
+struct ContextStops {
+    /// Earlier stops of the same service, in travel order. For line inference only.
+    #[arg(long, value_name = "STATION")]
+    context_before: Vec<String>,
+    /// Later stops of the same service, in travel order. For line inference only.
+    #[arg(long, value_name = "STATION")]
+    context_after: Vec<String>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Render local KML to PNG using online OpenStreetMap tiles (no rail database)
@@ -80,11 +91,20 @@ enum Command {
         action: data::Action,
     },
     /// Build from a local .osm.pbf, refusing to overwrite existing files
-    Index { source: PathBuf },
+    Index {
+        source: PathBuf,
+        /// Use this JSON rule list instead of the built-in corrections
+        #[arg(long)]
+        corrections: Option<PathBuf>,
+    },
     /// Show the source, date and counts
     Info,
     /// Check SQLite integrity, R*Trees and graph references
-    Validate,
+    Validate {
+        /// List possible short one-way reversals for manual review
+        #[arg(long)]
+        direction_gaps: bool,
+    },
     /// Find stations by OSM name, alias or ID
     Station(Search),
     /// Find line relations by name, ref or ID
@@ -99,6 +119,7 @@ enum Command {
         radius: u32,
         #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u32).range(1..=100))]
         limit: u32,
+        /// Exclude all tracks with an OSM service tag, including at stops
         #[arg(long)]
         avoid_service: bool,
     },
@@ -110,18 +131,23 @@ enum Command {
         to: String,
         #[arg(long, allow_hyphen_values = true)]
         via: Vec<String>,
+        #[command(flatten)]
+        context: Box<ContextStops>,
         #[arg(long)]
         mode: Option<String>,
+        /// Restrict every track, including station approaches, to this line
         #[arg(long, conflicts_with = "relation_id")]
         line: Option<String>,
         #[arg(long)]
         relation_id: Option<i64>,
+        /// Prefer this line when selecting tracks and routing, allowing connecting lines
         #[arg(long)]
         prefer_line: Vec<String>,
         #[arg(long)]
         avoid_line: Vec<String>,
         #[arg(long)]
         prefer_highspeed: bool,
+        /// Exclude all tracks with an OSM service tag, including at stops
         #[arg(long)]
         avoid_service: bool,
         #[command(flatten)]
@@ -222,17 +248,22 @@ fn run(args: Cli) -> Result<bool> {
     {
         data::resolve(
             name,
-            !offline && !matches!(args.command, Command::Info | Command::Validate),
+            !offline && !matches!(args.command, Command::Info | Command::Validate { .. }),
         )?
     } else {
         PathBuf::from("rail.db")
     };
     let lang = args.lang.as_deref();
-    if let Command::Index { source } = args.command {
-        let mut info = index::build(
+    if let Command::Index {
+        source,
+        corrections,
+    } = args.command
+    {
+        let mut info = index::build_with_corrections(
             &source,
             &db_path,
             args.region.as_deref().unwrap_or("custom"),
+            corrections.as_deref(),
         )?;
         info["ok"] = true.into();
         info["database"] = json!(db_path.canonicalize()?);
@@ -262,9 +293,12 @@ fn run(args: Cli) -> Result<bool> {
         journey::plan(&db, &info, spec, &options, output.as_deref())
     };
     let mut result = match args.command {
-        Command::Info | Command::Validate => {
-            if matches!(args.command, Command::Validate) {
-                index::validate(&db, &info)?
+        Command::Info | Command::Validate { .. } => {
+            if let Command::Validate { direction_gaps } = args.command {
+                index::validate(&db, &info)?;
+                if direction_gaps {
+                    info["direction_gaps"] = json!(index::direction_gaps(&db)?);
+                }
             }
             info["database"] = json!(db_path.canonicalize()?);
             info.clone()
@@ -298,6 +332,7 @@ fn run(args: Cli) -> Result<bool> {
             from,
             to,
             via,
+            context,
             mode,
             line,
             relation_id,
@@ -313,6 +348,8 @@ fn run(args: Cli) -> Result<bool> {
                 from: store::Input::Text(from),
                 to: store::Input::Text(to),
                 via: via.into_iter().map(store::Input::Text).collect(),
+                context_before: context.context_before,
+                context_after: context.context_after,
                 mode,
                 line,
                 relation_id,

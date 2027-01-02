@@ -1,3 +1,5 @@
+mod corrections;
+
 use crate::{
     geo::{degrees, distance},
     names::{Tags, is_label, normalize, tag},
@@ -173,10 +175,20 @@ fn attributes(db: &Connection, map: &Map, groups: &mut Groups) -> Result<()> {
 }
 
 pub fn build(source: &Path, file: &Path, region: &str) -> Result<Value> {
+    build_with_corrections(source, file, region, None)
+}
+
+pub fn build_with_corrections(
+    source: &Path,
+    file: &Path,
+    region: &str,
+    corrections: Option<&Path>,
+) -> Result<Value> {
     ensure!(
         !file.exists(),
         "database already exists, choose another path"
     );
+    let rules = corrections::Rules::load(corrections, region)?;
     let parent = file
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -187,12 +199,17 @@ pub fn build(source: &Path, file: &Path, region: &str) -> Result<Value> {
     let stamp = input.metadata()?;
     std::io::copy(&mut input, &mut hash)?;
     let digest = format!("{:x}", hash.finalize());
-    let map = Map::read(source)?;
+    let mut map = Map::read(source)?;
     let after = source.metadata()?;
     ensure!(
         stamp.len() == after.len() && stamp.modified()? == after.modified()?,
         "PBF changed during import"
     );
+    let report = rules.apply(&mut map)?;
+    let mut build_id = format!("{region}-{}-{}", &digest[..16], env!("CARGO_PKG_VERSION"));
+    if let Some(r) = &report {
+        build_id.push_str(&format!("-fix-{}", &r.sha256[..16]));
+    }
     let tmp = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
     eprintln!("Writing SQLite graph and spatial indexes…");
     let mut db = Connection::open(&tmp)?;
@@ -211,12 +228,15 @@ pub fn build(source: &Path, file: &Path, region: &str) -> Result<Value> {
         CREATE INDEX relation_group ON relations(labels);
         CREATE INDEX by_key ON labels(folded,group_id); ANALYZE;",
     )?;
-    let info = json!({"region":region,"data_timestamp":map.timestamp,"data_date":map.timestamp.as_ref().map(|s|&s[..10]),
+    let mut info = json!({"region":region,"data_timestamp":map.timestamp,"data_date":map.timestamp.as_ref().map(|s|&s[..10]),
         "index_format":3,"source_sha256":digest,"generator":env!("CARGO_PKG_VERSION"),
-        "build_id":format!("{region}-{}-{}",&digest[..16],env!("CARGO_PKG_VERSION")),
+        "build_id":build_id,
         "counts":{"nodes":map.nodes.len(),"ways":map.ways.len(),"stations":map.stations.len(),
             "relations":map.relations.len(),"edges":count(&tx,"edges")?}});
     drop(map);
+    if let Some(r) = report {
+        info["corrections"] = json!(r);
+    }
     for (key, v) in info.as_object().unwrap() {
         tx.execute(
             "INSERT INTO metadata VALUES(?,?)",
@@ -302,4 +322,27 @@ pub fn validate(db: &Connection, info: &Value) -> Result<()> {
     )?;
     ensure!(!bad, "invalid edge endpoints");
     Ok(())
+}
+
+/// Read-only candidates for human review. Never feed these into the rule list automatically.
+pub fn direction_gaps(db: &Connection) -> Result<Vec<Value>> {
+    let mut query = db.prepare(include_str!("index/direction_gaps.sql"))?;
+    let mut rows = query.query([])?;
+    let mut gaps = Vec::new();
+    while let Some(row) = rows.next()? {
+        let ways = row
+            .get_ref(4)?
+            .as_str()?
+            .split(',')
+            .map(str::parse::<i64>)
+            .collect::<Result<Vec<_>, _>>()?;
+        gaps.push(json!({
+            "mode": row.get::<_,String>(0)?, "name": row.get::<_,Option<String>>(1)?,
+            "ref": row.get::<_,Option<String>>(2)?, "meters": row.get::<_,f64>(3)?,
+            "suspect_ways": ways, "incoming_way": row.get::<_,i64>(5)?,
+            "outgoing_way": row.get::<_,i64>(6)?,
+            "point": [row.get::<_,f64>(7)?,row.get::<_,f64>(8)?],
+        }));
+    }
+    Ok(gaps)
 }

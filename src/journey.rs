@@ -1,3 +1,5 @@
+mod segment;
+
 use crate::{
     failure,
     geo::{self, Point},
@@ -84,14 +86,47 @@ fn report(
     let (mut prev_name, mut prev_speed) = (None, None);
     let (mut switches, mut speed_changes) = (0, 0);
     let mut total = 0.;
-    let mut labels =
-        db.prepare_cached("SELECT coalesce(name,ref),highspeed,labels FROM ways WHERE id=?")?;
-    for s in &route.spans {
+    let mut segments = Vec::with_capacity(route.segment_ends.len());
+    let mut stats = segment::Stats::default();
+    let mut crossovers = Vec::new();
+    let mut sidings = Vec::new();
+    let mut service_tracks = Vec::new();
+    let mut other_service = false;
+    let mut labels = db.prepare_cached(
+        "SELECT coalesce(name,ref),highspeed,labels,maxspeed,service FROM ways WHERE id=?",
+    )?;
+    for (pos, s) in route.spans.iter().enumerate() {
         let line = store::shape(db, s.way_id)?;
         let points = geo::slice(&line.points, s.span[0], s.span[1]);
         let dist = geo::length(&points);
-        let (name, speed, group): (Option<String>, Option<String>, Option<i64>) =
-            labels.query_row([s.way_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let (name, speed, group): (Option<String>, Option<String>, Option<i64>) = labels
+            .query_row([s.way_id], |r| {
+                stats.add(dist, r.get_ref(3)?.as_str_or_null()?);
+                let service = r.get_ref(4)?.as_str_or_null()?;
+                if let Some(kind) = service {
+                    other_service |= !matches!(kind, "siding" | "crossover");
+                    if opts.diagnostics {
+                        service_tracks.push(json!({"segment":segments.len()+1, "way_id":s.way_id,
+                            "service":kind, "distance_m":round(dist)}));
+                    }
+                }
+                if service == Some("siding") {
+                    sidings.push(json!({"segment":segments.len()+1, "way_id":s.way_id, "distance_m":round(dist)}));
+                }
+                if opts.diagnostics && service == Some("crossover") {
+                    // Either end can be a fractional stop projection.
+                    // One edge plus each strictly interior junction.
+                    let a = s.span[0].min(s.span[1]).floor() as usize + 1;
+                    let b = s.span[0].max(s.span[1]).ceil() as usize;
+                    let edges = 1 + line.nodes[a..b].iter().filter(|n| n.1).count();
+                    crossovers.push(json!({"segment": segments.len()+1, "way_id": s.way_id,
+                        "distance_m": round(dist), "edges": edges}));
+                }
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+        if pos + 1 == route.segment_ends[segments.len()] {
+            segments.push(std::mem::take(&mut stats).finish(segments.len(), &route.stops));
+        }
         if let Some(lang) = opts.lang
             && let Some(n) = &name
             && translations.get(n).is_none_or(|v| v == n)
@@ -178,6 +213,15 @@ fn report(
     if switches >= 5 && switches as f64 * 10000. > total {
         alerts.push("frequent_line_changes")
     }
+    if !sidings.is_empty() {
+        alerts.push("station_siding")
+    }
+    if other_service {
+        alerts.push("service_track")
+    }
+    if route.stops.iter().any(|s| s.get("service").is_some()) {
+        alerts.push("service_stop")
+    }
     if speed_changes > 0 {
         alerts.push("highspeed_change")
     }
@@ -201,7 +245,7 @@ fn report(
         })
         .collect::<Vec<_>>();
     let mut out = json!({"name":route.title,"mode":route.mode,"lines":lines,"distance_m":round(total),
-        "way_count":route.spans.len(),"stations":route.stops,
+        "way_count":route.spans.len(),"stations":route.stops,"segments":segments,
         "checks":{"alerts":alerts,"direct_m":round(direct),"detour_ratio":ratio.map(|v|(v*1000.).round_ties_even()/1000.),
         "repeated_m":round(repeated),"backtrack_m":round(backward),"large_offsets":offsets,
         "max_offset_m":max,"line_changes":switches,"highspeed_changes":speed_changes}});
@@ -210,7 +254,10 @@ fn report(
         out["line_sequence"] = json!(runs.iter().map(line).collect::<Vec<_>>())
     }
     if opts.diagnostics {
-        out["diagnostics"] = route.diagnostics
+        out["diagnostics"] = route.diagnostics;
+        out["diagnostics"]["crossovers"] = json!(crossovers);
+        out["diagnostics"]["station_sidings"] = json!(sidings);
+        out["diagnostics"]["service_tracks"] = json!(service_tracks);
     }
     Ok(out)
 }
@@ -238,13 +285,19 @@ pub fn plan(
     let mut total = 0.;
     let mut warnings = vec!["基于 OSM 轨道和站点偏移推算，未核实车次、站台或调度。".to_owned()];
     for (i, l) in spec.legs.iter().enumerate() {
-        let route = routing::route(db, l, opts.lang).map_err(|err| {
-            let mut fields = failure(err);
-            let code = fields["code"].as_str().unwrap().to_owned();
-            let msg = fields["error"].as_str().unwrap().to_owned();
-            fields["leg"] = (i + 1).into();
-            problem(&code, &msg, fields)
-        })?;
+        let route =
+            routing::route_with_diagnostics(db, l, opts.lang, opts.diagnostics).map_err(|err| {
+                let mut fields = failure(err);
+                let code = fields["code"].as_str().unwrap().to_owned();
+                let msg = fields["error"].as_str().unwrap().to_owned();
+                fields["leg"] = (i + 1).into();
+                if opts.diagnostics {
+                    fields["diagnostics"]["elapsed_ms"] =
+                        json!(started.elapsed().as_secs_f64() * 1000.);
+                    fields["diagnostics"]["process_peak_mib"] = json!(crate::memory::peak_mib());
+                }
+                problem(&code, &msg, fields)
+            })?;
         let mut leg = report(
             db,
             route,
@@ -276,6 +329,13 @@ pub fn plan(
             ));
         }
         for s in leg["stations"].as_array().unwrap() {
+            if let Some(service) = s["service"].as_str() {
+                warnings.push(format!(
+                    "{} 选用 w{}（service={service}），请核实该轨道的实际用途。",
+                    s["name"].as_str().unwrap(),
+                    s["way_id"]
+                ));
+            }
             if let Some(nearest) = s["nearest_way_id"].as_i64() {
                 warnings.push(format!(
                     "{} 按全程里程和站点偏移综合选轨，已从 w{nearest} 改用 w{}。",

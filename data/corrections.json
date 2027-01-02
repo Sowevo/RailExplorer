@@ -1,0 +1,238 @@
+[
+  {
+    "id": "china-suzhou-jinghu-bridge",
+    "region": "china",
+    "reason": "苏州站西侧京沪线。桥上两段的节点顺序与前后单向正线相反，共 26.73 米。按西向东的走行方向连接，保留单向限制。依据为 2026-12-30 快照的轨道拓扑。",
+    "ways": [
+      {
+        "id": 791676150,
+        "nodes": [3534898361, 5158416096, 13844836725, 7401124108],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 791676151,
+        "nodes": [7401124109, 7401124108],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "bridge": "yes", "oneway": "yes"},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 791676152,
+        "nodes": [7401124110, 7401124109],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "bridge": "yes", "oneway": "yes"},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 347054585,
+        "nodes": [7401124110, 3534898356],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-nanjing-jinghu-bridge",
+    "region": "china",
+    "reason": "南京站东侧京沪线。56.68 米桥段的节点顺序与两侧单向正线相反。按西向东的走行方向连接，避免绕行京沪三线。依据为 2026-12-30 快照的轨道拓扑。",
+    "ways": [
+      {
+        "id": 384136529,
+        "nodes": [3874265378, 3874265379, 13813299217, 3874265380, 3874265381, 3874265382, 3874265383, 13813299221, 3874265384, 3874265385, 1727561399],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "bridge": null, "oneway": "yes"}
+      },
+      {
+        "id": 385946198,
+        "nodes": [3874194249, 1727561399],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "bridge": "yes", "oneway": "yes"},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 1338977132,
+        "nodes": [3874194249, 6199182161, 3874265408, 6199182157, 3874194248, 3874194247],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "bridge": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-jingcheng-836241665",
+    "region": "china",
+    "reason": "京承线 62.23 米桥段。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w1031652955 至 w1031675023 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 1031652955,
+        "nodes": [9507855231, 9507855232, 9507855233, 9508012856, 9507855234, 7805092677],
+        "expect": {"railway": "rail", "ref": "0327", "name": "京承线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 836241665,
+        "nodes": [5510542884, 7805092677],
+        "expect": {"railway": "rail", "ref": "0327", "name": "京承线", "service": null, "oneway": "yes", "bridge": "yes", "railway:preferred_direction": null},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 1031675023,
+        "nodes": [5510542884, 5510542885, 5510542886, 5510542888, 9508012840],
+        "expect": {"railway": "rail", "ref": "0327", "name": "京承线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-jinghu-909240078",
+    "region": "china",
+    "reason": "京沪线 57.19 米桥段。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w909240079 至 w1410853605 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 909240079,
+        "nodes": [8442192478, 8442192464, 8442192465, 8442192466, 9654179256, 9654179257, 8442192467, 8442192477],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 909240078,
+        "nodes": [8442192476, 8442192477],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "oneway": "yes", "bridge": "yes", "railway:preferred_direction": null},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 1410853605,
+        "nodes": [8442192476, 8442192455, 12963947989],
+        "expect": {"railway": "rail", "ref": "0002", "name": "京沪线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-baoxi-168044619",
+    "region": "china",
+    "reason": "包西线 24.83 米正线。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w168044568 至 w299016066 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 168044568,
+        "nodes": [1793538140, 1793538114],
+        "expect": {"railway": "rail", "ref": "0095", "name": "包西线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 168044619,
+        "nodes": [1793538112, 1793538114],
+        "expect": {"railway": "rail", "ref": "0095", "name": "包西线", "service": null, "oneway": "yes", "bridge": null, "railway:preferred_direction": null},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 299016066,
+        "nodes": [1793538112, 1793538099],
+        "expect": {"railway": "rail", "ref": "0095", "name": "包西线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-xulan-552799321",
+    "region": "china",
+    "reason": "徐兰高速线 13.09 米桥段。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w552799322 至 w552799319 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 552799322,
+        "nodes": [3470798534, 5336596140, 5336596139, 5336596141, 5336596130],
+        "expect": {"railway": "rail", "ref": "3013", "name": "徐兰高速线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 552799321,
+        "nodes": [5336596131, 5336596130],
+        "expect": {"railway": "rail", "ref": "3013", "name": "徐兰高速线", "service": null, "oneway": "yes", "bridge": "yes", "railway:preferred_direction": null},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 552799319,
+        "nodes": [5336596131, 5336596150, 5336596129],
+        "expect": {"railway": "rail", "ref": "3013", "name": "徐兰高速线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-xulan-853878897",
+    "region": "china",
+    "reason": "徐兰高速线 13.22 米桥段。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w853878899 至 w853878898 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 853878899,
+        "nodes": [7963987891, 7963987902, 7963987905],
+        "expect": {"railway": "rail", "ref": "3013", "name": "徐兰高速线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 853878897,
+        "nodes": [7963987904, 7963987905],
+        "expect": {"railway": "rail", "ref": "3013", "name": "徐兰高速线", "service": null, "oneway": "yes", "bridge": "yes", "railway:preferred_direction": null},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 853878898,
+        "nodes": [7963987904, 7963987901, 7963987900, 7963987899, 7963987903],
+        "expect": {"railway": "rail", "ref": "3013", "name": "徐兰高速线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-jinba-186949958",
+    "region": "china",
+    "reason": "津霸客专线 95.21 米正线。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w217153014 至 w1047284257 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 217153014,
+        "nodes": [2264503013, 2264503015, 2264503004, 2264503009, 2264503022, 1976980413],
+        "expect": {"railway": "rail", "ref": "3022", "name": "津霸客专线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 186949958,
+        "nodes": [1976980416, 1976980413],
+        "expect": {"railway": "rail", "ref": "3022", "name": "津霸客专线", "service": null, "oneway": "yes", "bridge": null, "railway:preferred_direction": null},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 1047284257,
+        "nodes": [1976980416, 1976980420, 9630348750, 2263215103],
+        "expect": {"railway": "rail", "ref": "3022", "name": "津霸客专线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-shitai-152444378",
+    "region": "china",
+    "reason": "石太线 81.30 米桥段。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w152444405 至 w1054483600 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 152444405,
+        "nodes": [1652634512, 9688442875, 4536201549, 273425129, 9688442874, 1652634503, 9688442873, 273425128, 1652634510, 9688442870, 9688442865, 1652634515, 1652634521, 1652634524, 1652634537],
+        "expect": {"railway": "rail", "ref": "0303", "name": "石太线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 152444378,
+        "nodes": [1652634540, 1652634537],
+        "expect": {"railway": "rail", "ref": "0303", "name": "石太线", "service": null, "oneway": "yes", "bridge": "yes", "railway:preferred_direction": "forward"},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 1054483600,
+        "nodes": [1652634540, 2673141783, 1652634542, 2673141805, 1652634543, 9688440505, 1652634547, 1652634551, 9690112510, 1652634561, 2673030798, 1652634563, 2673030766, 2673141722],
+        "expect": {"railway": "rail", "ref": "0303", "name": "石太线", "service": null, "oneway": "yes"}
+      }
+    ]
+  },
+  {
+    "id": "china-longhai-961960428",
+    "region": "china",
+    "reason": "陇海线 54.72 米桥段。2026-12-30 快照中节点顺序与两侧单向正线相反，按 w298823637 至 w961960427 的方向连接，保留单向限制。",
+    "ways": [
+      {
+        "id": 298823637,
+        "nodes": [665133709, 1782660959, 665133708, 665133706, 665133704, 1782660950, 665133702, 665133700, 5458333613, 665133698, 665133696, 5458333615, 1782660925, 665133694, 5458333616, 665133692, 8898373734, 8898373748, 8898373735, 8898373736, 8898373737, 8898373738, 8898373739, 8898373740, 8898373741, 8898373742, 8898373743, 8898373744, 8898373745, 8898373746, 8898373747, 8898373766],
+        "expect": {"railway": "rail", "ref": "0003", "name": "陇海线", "service": null, "oneway": "yes"}
+      },
+      {
+        "id": 961960428,
+        "nodes": [8898373767, 8898373766],
+        "expect": {"railway": "rail", "ref": "0003", "name": "陇海线", "service": null, "oneway": "yes", "bridge": "yes", "railway:preferred_direction": null},
+        "set": {"oneway": "-1"}
+      },
+      {
+        "id": 961960427,
+        "nodes": [8898373767, 8898373760, 8898373765, 8898373753, 8898373764, 8898373751, 8898373769],
+        "expect": {"railway": "rail", "ref": "0003", "name": "陇海线", "service": null, "oneway": "yes"}
+      }
+    ]
+  }
+]
